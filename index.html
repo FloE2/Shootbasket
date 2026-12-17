@@ -46,7 +46,8 @@
   .current .who{font-size:1.1rem;font-weight:700}
   .current .where{color:var(--muted)}
   .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:700;color:#fff}
-  .tag.p2{background:#2563eb}.tag.p3{background:#9333ea}
+  .tag.p2{background:#2563eb}.tag.p3{background:#9333ea}.tag.fun{background:#ca8a04}
+  .funcard{background:#fefce8;border-color:#fde047}.funlist{margin:0;padding-left:22px;line-height:1.7}.funline{background:#fefce8;border-radius:8px;padding:6px 10px;margin:10px 0 0}
   .alert{display:flex;gap:14px;align-items:center;background:#fff4e6;border:3px dashed var(--accent);border-radius:14px;padding:18px;font-size:1.25rem;color:var(--accent-d);margin-bottom:14px}
   .alert .big{font-size:2.6rem;animation:bob 1.2s ease-in-out infinite}
   @keyframes bob{50%{transform:translateY(-6px)}}
@@ -186,6 +187,7 @@
       <div class="table-scroll" style="margin-top:10px"><table id="bigTable"></table></div>
       <div class="legend" id="legend2"></div>
     </div>
+    <div class="card funcard" id="funCard" style="display:none"></div>
     <div class="recap-cards" id="recapCards"></div>
   </section>
 </main>
@@ -205,6 +207,10 @@ const SPOTS = [
   {id:9,  pts:3, name:"Aile droite",        x:508, y:272},
   {id:10, pts:3, name:"Corner droit",       x:584, y:66},
 ];
+/* Spot "fun" : milieu de terrain, enregistré mais exclu de toutes les stats */
+const FUN = {id:11, pts:0, fun:true, name:"Milieu de terrain", x:300, y:556};
+const getSpot = id => id===FUN.id ? FUN : SPOTS.find(s=>s.id===id);
+const funFor = playerId => { let m=0,a=0; state.series.filter(x=>x.spot===FUN.id && (!playerId||x.playerId===playerId)).forEach(x=>{m+=x.made;a+=x.total;}); return {m,a}; };
 const spotLabel = s => `${s.id}. ${s.name} (${s.pts} pts)`;
 
 /* ---------- État + sauvegarde ---------- */
@@ -239,7 +245,7 @@ function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("sh
 
 function statsFor(playerId){
   const st = {}; SPOTS.forEach(s=>st[s.id]={m:0,a:0});
-  state.series.filter(x=>!playerId || x.playerId===playerId).forEach(x=>{ st[x.spot].m+=x.made; st[x.spot].a+=x.total; });
+  state.series.filter(x=>x.spot!==FUN.id && (!playerId || x.playerId===playerId)).forEach(x=>{ st[x.spot].m+=x.made; st[x.spot].a+=x.total; });
   return st;
 }
 function aggregate(st, filter){
@@ -247,7 +253,7 @@ function aggregate(st, filter){
 }
 
 /* ---------- Dessin du demi-terrain ---------- */
-function courtSVG(st, {selected=null, interactive=false, compact=false}={}){
+function courtSVG(st, {selected=null, interactive=false, compact=false, fun=null}={}){
   const r = compact ? 26 : 30;
   let spots = SPOTS.map(s=>{
     const d = st ? st[s.id] : {m:0,a:0};
@@ -280,8 +286,14 @@ function courtSVG(st, {selected=null, interactive=false, compact=false}={}){
     <line x1="270" y1="48" x2="330" y2="48" stroke="#1d2330" stroke-width="5"/>
     <line x1="300" y1="48" x2="300" y2="55" stroke="#1d2330" stroke-width="3"/>
     <circle cx="300" cy="63" r="9" fill="none" stroke="#e8772e" stroke-width="4"/>
-    <text x="300" y="590" text-anchor="middle" font-size="14" fill="#8a7a5c">Ligne médiane</text>
+    <text x="20" y="590" font-size="14" fill="#8a7a5c">Ligne médiane</text><text x="580" y="590" text-anchor="end" font-size="13" fill="#a16207">🎉 Milieu : pour le fun, hors stats</text>
     ${spots}
+    ${fun ? `<g class="${interactive?'spot':''}" data-spot="${FUN.id}">
+      ${selected===FUN.id?`<circle cx="${FUN.x}" cy="${FUN.y}" r="${r+13}" fill="none" stroke="#e8772e" stroke-width="5" stroke-dasharray="6 4"/>`:""}
+      <circle class="ring" cx="${FUN.x}" cy="${FUN.y}" r="${r+4}" fill="#fde047" stroke="#ca8a04" stroke-width="3"/>
+      <text x="${FUN.x}" y="${FUN.y+1}" text-anchor="middle" font-size="${compact?16:19}">🎉</text>
+      <text x="${FUN.x}" y="${FUN.y+18}" text-anchor="middle" font-size="11" font-weight="800" fill="#713f12">${fun.a?`${fun.m}/${fun.a}`:"FUN"}</text>
+    </g>` : ""}
   </svg>`;
 }
 function legendHTML(){
@@ -325,7 +337,7 @@ $("#newPlayer").addEventListener("keydown", e=>{ if(e.key==="Enter") addPlayer()
 /* ---------- Séance ---------- */
 function renderSessionCourt(){
   const st = state.cur.playerId ? statsFor(state.cur.playerId) : null;
-  $("#courtSession").innerHTML = courtSVG(st, {selected:state.cur.spot, interactive:true});
+  $("#courtSession").innerHTML = courtSVG(st, {selected:state.cur.spot, interactive:true, fun: state.cur.playerId ? funFor(state.cur.playerId) : {m:0,a:0}});
 }
 $("#courtSession").addEventListener("click", e=>{
   const g=e.target.closest("[data-spot]"); if(!g) return;
@@ -335,12 +347,12 @@ $("#changeSpot").onclick=()=>{ state.cur.spot=null; state.cur.pick=null; save();
 function renderSessionSide(){
   $("#playerChips").innerHTML = state.players.map(p=>`<button class="chip ${p.id===state.cur.playerId?'active':''}" data-pick="${p.id}">${esc(p.name)}</button>`).join("")
     || `<span class="muted">Ajoutez des joueurs dans l'onglet 1.</span>`;
-  const p=playerById(state.cur.playerId); const s=SPOTS.find(x=>x.id===state.cur.spot);
+  const p=playerById(state.cur.playerId); const s=getSpot(state.cur.spot);
   const ready = !!(p && s);
   $("#spotAlert").style.display = s ? "none" : "flex";
   $("#curBox").style.display = s ? "flex" : "none";
   $("#curWho").textContent = p ? p.name : "Aucun joueur";
-  if(s) $("#curWhere").innerHTML = `Spot <b>S${s.id} – ${s.name}</b> <span class="tag p${s.pts}">${s.pts} pts</span>`;
+  if(s) $("#curWhere").innerHTML = s.fun ? `Spot <b>🎉 Milieu de terrain</b> <span class="tag fun">FUN – hors stats</span>` : `Spot <b>S${s.id} – ${s.name}</b> <span class="tag p${s.pts}">${s.pts} pts</span>`;
   $("#step2").classList.toggle("off", !ready);
   $("#quick").innerHTML = Array.from({length:11},(_,i)=>
     `<button data-q="${i}" class="${state.cur.pick===i?'sel':''}" ${ready?'':'disabled'}>${i}</button>`).join("");
@@ -369,9 +381,9 @@ $("#quickGo").onclick=()=>{
   commitSeries(state.cur.pick);
 };
 function commitSeries(made){
-  const p=playerById(state.cur.playerId), s=SPOTS.find(x=>x.id===state.cur.spot);
+  const p=playerById(state.cur.playerId), s=getSpot(state.cur.spot);
   state.series.push({id:uid(), playerId:p.id, spot:s.id, made, total:10, ts:Date.now()});
-  toast(`${p.name} : ${made}/10 en S${s.id} (${made*10} %)`);
+  toast(s.fun ? `🎉 ${p.name} : ${made}/10 du milieu de terrain !` : `${p.name} : ${made}/10 en S${s.id} (${made*10} %)`);
   state.cur.pick=null;
   if(state.circuit && state.players.length){
     // Circuit : joueur suivant sur le même spot ; quand tout le monde a tiré, on choisit un nouveau spot
@@ -387,9 +399,9 @@ function commitSeries(made){
 function renderHistory(){
   const last=[...state.series].reverse().slice(0,30);
   $("#history").innerHTML = last.map(x=>{
-    const p=playerById(x.playerId), s=SPOTS.find(y=>y.id===x.spot);
+    const p=playerById(x.playerId), s=getSpot(x.spot);
     const t=new Date(x.ts).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
-    return `<div class="h"><span><b>${esc(p?p.name:"?")}</b> – S${s.id} ${s.name} <span class="tag p${s.pts}">${s.pts}</span></span>
+    return `<div class="h"><span><b>${esc(p?p.name:"?")}</b> – ${s.fun?"🎉 Milieu de terrain":"S"+s.id+" "+s.name} <span class="tag ${s.fun?"fun":"p"+s.pts}">${s.fun?"FUN":s.pts}</span></span>
       <span class="row"><b style="color:${color(x.made*10)}">${x.made}/10</b><span class="muted">${t}</span>
       <button class="btn ghost small" data-delserie="${x.id}" title="Supprimer cette série">✕</button></span></div>`;
   }).join("") || `<p class="muted">Aucune série enregistrée.</p>`;
@@ -412,6 +424,12 @@ function renderRecap(){
     return `<tr${bold?' style="background:#f8f6f1"':''}><td class="name">${esc(name)}</td>${SPOTS.map(s=>cell(st[s.id].m,st[s.id].a)).join("")}${cell(a2.m,a2.a)}${cell(a3.m,a3.a)}${cell(at.m,at.a)}<td><b>${pts}</b></td></tr>`;
   };
   $("#bigTable").innerHTML = head + state.players.map(p=>rowFor(p.name, statsFor(p.id))).join("") + rowFor("Groupe", statsFor(null), true);
+
+  // Concours fun du milieu de terrain (hors stats)
+  const funRows = state.players.map(p=>({p, ...funFor(p.id)})).filter(x=>x.a).sort((a,b)=>b.m-a.m || a.a-b.a);
+  $("#funCard").style.display = funRows.length ? "block" : "none";
+  $("#funCard").innerHTML = `<h2>🎉 Tirs du milieu de terrain <span class="tag fun">pour le fun – hors stats</span></h2>
+    <ol class="funlist">${funRows.map((x,i)=>`<li>${i===0&&x.m>0?"🏆 ":""}<b>${esc(x.p.name)}</b> : ${x.m} panier${x.m>1?"s":""} sur ${x.a}</li>`).join("")}</ol>`;
 
   // Fiches joueurs
   $("#recapCards").innerHTML = state.players.map(p=>{
@@ -445,6 +463,7 @@ function renderRecap(){
       ${best.length?`<p style="margin:10px 0 2px"><b>🔥 Zones les plus adroites</b></p><ul class="best">${best.map(li).join("")}</ul>`:""}
       ${worst.length?`<p style="margin:10px 0 2px"><b>🎯 À travailler</b></p><ul class="worst">${worst.map(li).join("")}</ul>`:""}
       ${missing.length && tried.length?`<p class="muted">Secteurs pas encore tentés : ${missing.map(s=>"S"+s.id).join(", ")}</p>`:""}
+      ${(f=>f.a?`<p class="funline">🎉 Milieu de terrain : <b>${f.m}/${f.a}</b> <span class="muted">(pour le fun, hors stats)</span></p>`:"")(funFor(p.id))}
     </div>`;
   }).join("");
 }
@@ -452,8 +471,8 @@ function renderRecap(){
 /* ---------- Export / remises à zéro ---------- */
 $("#exportCsv").onclick=()=>{
   const rows=[["Joueur","Secteur","Nom du secteur","Valeur","Réussis","Tentés","%","Heure"]];
-  state.series.forEach(x=>{ const p=playerById(x.playerId), s=SPOTS.find(y=>y.id===x.spot);
-    rows.push([p?p.name:"?", s.id, s.name, s.pts+" pts", x.made, x.total, Math.round(100*x.made/x.total), new Date(x.ts).toLocaleString("fr-FR")]); });
+  state.series.forEach(x=>{ const p=playerById(x.playerId), s=getSpot(x.spot);
+    rows.push([p?p.name:"?", s.fun?"FUN":s.id, s.name, s.fun?"fun (hors stats)":s.pts+" pts", x.made, x.total, Math.round(100*x.made/x.total), new Date(x.ts).toLocaleString("fr-FR")]); });
   const csv="\ufeff"+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(";")).join("\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
   a.download="seance-tir-"+new Date().toISOString().slice(0,10)+".csv"; a.click();
