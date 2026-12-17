@@ -157,7 +157,12 @@
             <button class="btn ghost small" id="btnUndo">↶ Annuler le dernier tir</button>
             <span class="muted">La série s'enregistre au 10<sup>e</sup> tir</span>
           </div>
-          <p class="muted" style="margin:14px 0 4px">Saisie rapide (nombre de paniers sur 10) :</p>
+          <p class="muted" style="margin:14px 0 4px"><b>Saisie rapide</b> : tapez le nombre de paniers sur 10 puis Entrée (ex. <b>5</b> = 5/10).<br>
+            En mode circuit, plusieurs valeurs d'un coup enchaînent les joueurs : <b>5 7 3 8</b>.</p>
+          <div class="row">
+            <input type="text" id="quickInput" inputmode="numeric" placeholder="ex. 5  ou  5 7 3 8" style="flex:1;font-size:1.2rem;font-weight:700">
+            <button class="btn" id="quickGo">Valider</button>
+          </div>
           <div class="quick" id="quick"></div>
         </div>
         <div class="card">
@@ -365,6 +370,19 @@ $("#quick").addEventListener("click", e=>{
   const q=e.target.dataset.q; if(q===undefined || !state.cur.playerId) return;
   commitSeries(+q);
 });
+function quickEntry(){
+  const inp=$("#quickInput");
+  const vals=inp.value.trim().split(/[\s,;\/]+/).filter(Boolean);
+  if(!vals.length) return;
+  if(!state.cur.playerId){ toast("Ajoutez d'abord un joueur"); return; }
+  const nums=vals.map(Number);
+  if(nums.some(n=>!Number.isInteger(n)||n<0||n>10)){ toast("Entrez des nombres entre 0 et 10"); inp.select(); return; }
+  nums.forEach(n=>commitSeries(n));
+  if(nums.length>1) toast(`${nums.length} séries enregistrées`);
+  inp.value=""; inp.focus();
+}
+$("#quickGo").onclick=quickEntry;
+$("#quickInput").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); quickEntry(); } });
 function commitSeries(made){
   const p=playerById(state.cur.playerId), s=SPOTS.find(x=>x.id===state.cur.spot);
   state.series.push({id:uid(), playerId:p.id, spot:s.id, made, total:10, ts:Date.now()});
