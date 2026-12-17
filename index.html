@@ -47,6 +47,18 @@
   .current .where{color:var(--muted)}
   .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:700;color:#fff}
   .tag.p2{background:#2563eb}.tag.p3{background:#9333ea}
+  .alert{display:flex;gap:14px;align-items:center;background:#fff4e6;border:3px dashed var(--accent);border-radius:14px;padding:18px;font-size:1.25rem;color:var(--accent-d);margin-bottom:14px}
+  .alert .big{font-size:2.6rem;animation:bob 1.2s ease-in-out infinite}
+  @keyframes bob{50%{transform:translateY(-6px)}}
+  .alert.shake{animation:shake .4s}
+  @keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+  .step{font-weight:700;margin:6px 0 8px}.step.off{color:#bbb}
+  .numpad{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .numpad button{height:58px;border-radius:12px;border:2px solid var(--line);background:#fff;font-size:1.4rem;font-weight:800;cursor:pointer}
+  .numpad button:hover:not(:disabled){border-color:var(--accent)}
+  .numpad button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+  .numpad button:disabled{opacity:.35;cursor:not-allowed}
+  .validate{width:100%;margin-top:12px;padding:16px;font-size:1.2rem}
   .dots{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:14px 0}
   .dot{aspect-ratio:1;border-radius:50%;border:2px dashed #cfc8ba;display:grid;place-items:center;font-weight:800;color:#fff}
   .dot.ok{background:var(--ok);border:0}.dot.ko{background:var(--ko);border:0}
@@ -117,7 +129,7 @@
         <ol class="muted" style="line-height:1.6;padding-left:18px;margin:0">
           <li>Chaque joueur tire <b>des séries de 10 tirs</b> sur un secteur.</li>
           <li>Secteurs <b>1 à 5</b> : tirs à 2 pts. Secteurs <b>6 à 10</b> : tirs à 3 pts.</li>
-          <li>En <b>mode circuit</b>, après chaque série l'appli passe au joueur suivant ; quand tous ont tiré, elle passe au secteur suivant.</li>
+          <li>En <b>mode circuit</b>, après chaque série l'appli passe au joueur suivant sur le même spot ; quand tous ont tiré, on clique sur un nouveau spot.</li>
           <li>L'onglet <b>Récap</b> donne les pourcentages par secteur et les zones où chaque joueur est le plus adroit.</li>
         </ol>
         <div class="row" style="margin-top:16px">
@@ -141,29 +153,20 @@
         <div class="card">
           <h2>Joueur</h2>
           <div class="chips" id="playerChips"></div>
-          <label class="check muted" style="margin-top:12px"><input type="checkbox" id="circuit" checked> Mode circuit (rotation automatique joueur → secteur)</label>
+          <label class="check muted" style="margin-top:12px"><input type="checkbox" id="circuit" checked> Mode circuit (tous les joueurs enchaînent sur le même spot)</label>
         </div>
         <div class="card">
-          <div class="current">
+          <div class="alert" id="spotAlert">
+            <span class="big">👆</span>
+            <div><b>1. Cliquez d'abord sur le spot de tir</b><br>sur le terrain, avant de saisir le résultat</div>
+          </div>
+          <div class="current" id="curBox">
             <div><div class="who" id="curWho">—</div><div class="where" id="curWhere">—</div></div>
-            <div class="score-big"><span id="curMade">0</span><small> / <span id="curTotal">0</span></small></div>
+            <button class="btn ghost small" id="changeSpot">Changer de spot</button>
           </div>
-          <div class="dots" id="dots"></div>
-          <div class="shoot-btns">
-            <button class="b-ok" id="btnOk">✓ Réussi</button>
-            <button class="b-ko" id="btnKo">✗ Raté</button>
-          </div>
-          <div class="row" style="margin-top:10px;justify-content:space-between">
-            <button class="btn ghost small" id="btnUndo">↶ Annuler le dernier tir</button>
-            <span class="muted">La série s'enregistre au 10<sup>e</sup> tir</span>
-          </div>
-          <p class="muted" style="margin:14px 0 4px"><b>Saisie rapide</b> : tapez le nombre de paniers sur 10 puis Entrée (ex. <b>5</b> = 5/10).<br>
-            En mode circuit, plusieurs valeurs d'un coup enchaînent les joueurs : <b>5 7 3 8</b>.</p>
-          <div class="row">
-            <input type="text" id="quickInput" inputmode="numeric" placeholder="ex. 5  ou  5 7 3 8" style="flex:1;font-size:1.2rem;font-weight:700">
-            <button class="btn" id="quickGo">Valider</button>
-          </div>
-          <div class="quick" id="quick"></div>
+          <p class="step" id="step2">2. Nombre de paniers réussis sur 10</p>
+          <div class="numpad" id="quick"></div>
+          <button class="btn validate" id="quickGo">Valider</button>
         </div>
         <div class="card">
           <h2>Dernières séries</h2>
@@ -211,7 +214,7 @@ function defaultState(){
   return {
     players:[1,2,3,4].map(i=>({id:uid(), name:"Joueur "+i})),
     series:[],
-    cur:{playerId:null, spot:1, shots:[]},
+    cur:{playerId:null, spot:null, pick:null},
     circuit:true
   };
 }
@@ -307,7 +310,7 @@ $("#players").addEventListener("click", e=>{
   if(!confirm(`Supprimer ${p.name}${n?` et ses ${n} série(s)`:""} ?`)) return;
   state.players = state.players.filter(x=>x.id!==id);
   state.series = state.series.filter(x=>x.playerId!==id);
-  if(state.cur.playerId===id){ state.cur.playerId = state.players[0]?.id || null; state.cur.shots=[]; }
+  if(state.cur.playerId===id){ state.cur.playerId = state.players[0]?.id || null; }
   save(); renderAll();
 });
 function addPlayer(){
@@ -326,73 +329,58 @@ function renderSessionCourt(){
 }
 $("#courtSession").addEventListener("click", e=>{
   const g=e.target.closest("[data-spot]"); if(!g) return;
-  const spot=+g.dataset.spot;
-  if(spot!==state.cur.spot && state.cur.shots.length && !confirm("Une série est en cours. Changer de secteur et l'abandonner ?")) return;
-  if(spot!==state.cur.spot) state.cur.shots=[];
-  state.cur.spot=spot; save(); renderSession();
+  state.cur.spot=+g.dataset.spot; save(); renderSession();
 });
+$("#changeSpot").onclick=()=>{ state.cur.spot=null; state.cur.pick=null; save(); renderSession(); };
 function renderSessionSide(){
   $("#playerChips").innerHTML = state.players.map(p=>`<button class="chip ${p.id===state.cur.playerId?'active':''}" data-pick="${p.id}">${esc(p.name)}</button>`).join("")
     || `<span class="muted">Ajoutez des joueurs dans l'onglet 1.</span>`;
   const p=playerById(state.cur.playerId); const s=SPOTS.find(x=>x.id===state.cur.spot);
+  const ready = !!(p && s);
+  $("#spotAlert").style.display = s ? "none" : "flex";
+  $("#curBox").style.display = s ? "flex" : "none";
   $("#curWho").textContent = p ? p.name : "Aucun joueur";
-  $("#curWhere").innerHTML = `Secteur ${s.id} – ${s.name} <span class="tag p${s.pts}">${s.pts} pts</span>`;
-  const shots=state.cur.shots;
-  $("#curMade").textContent = shots.filter(Boolean).length;
-  $("#curTotal").textContent = shots.length;
-  $("#dots").innerHTML = Array.from({length:10},(_,i)=>{
-    if(i>=shots.length) return `<div class="dot"></div>`;
-    return shots[i] ? `<div class="dot ok">✓</div>` : `<div class="dot ko">✗</div>`;
-  }).join("");
-  $("#btnOk").disabled = $("#btnKo").disabled = !p;
-  $("#btnUndo").disabled = !shots.length;
+  if(s) $("#curWhere").innerHTML = `Spot <b>S${s.id} – ${s.name}</b> <span class="tag p${s.pts}">${s.pts} pts</span>`;
+  $("#step2").classList.toggle("off", !ready);
+  $("#quick").innerHTML = Array.from({length:11},(_,i)=>
+    `<button data-q="${i}" class="${state.cur.pick===i?'sel':''}" ${ready?'':'disabled'}>${i}</button>`).join("");
+  $("#quickGo").disabled = !ready || state.cur.pick==null;
+  $("#quickGo").textContent = (ready && state.cur.pick!=null) ? `Valider ${state.cur.pick}/10` : "Valider";
   $("#circuit").checked = state.circuit;
   renderHistory();
 }
 $("#playerChips").addEventListener("click", e=>{
   const id=e.target.dataset.pick; if(!id) return;
-  if(id!==state.cur.playerId && state.cur.shots.length && !confirm("Une série est en cours. Changer de joueur et l'abandonner ?")) return;
-  if(id!==state.cur.playerId) state.cur.shots=[];
   state.cur.playerId=id; save(); renderSession();
 });
 $("#circuit").onchange = e=>{ state.circuit=e.target.checked; save(); };
-function shoot(ok){
-  if(!state.cur.playerId) return;
-  state.cur.shots.push(ok);
-  if(state.cur.shots.length>=10) commitSeries(state.cur.shots.filter(Boolean).length);
-  else { save(); renderSessionSide(); }
-}
-$("#btnOk").onclick=()=>shoot(true);
-$("#btnKo").onclick=()=>shoot(false);
-$("#btnUndo").onclick=()=>{ state.cur.shots.pop(); save(); renderSessionSide(); };
-$("#quick").innerHTML = Array.from({length:11},(_,i)=>`<button data-q="${i}">${i}</button>`).join("");
 $("#quick").addEventListener("click", e=>{
-  const q=e.target.dataset.q; if(q===undefined || !state.cur.playerId) return;
-  commitSeries(+q);
+  const q=e.target.dataset.q; if(q===undefined) return;
+  if(!state.cur.spot){ alertSpot(); return; }
+  state.cur.pick=+q; renderSessionSide();
 });
-function quickEntry(){
-  const inp=$("#quickInput");
-  const vals=inp.value.trim().split(/[\s,;\/]+/).filter(Boolean);
-  if(!vals.length) return;
-  if(!state.cur.playerId){ toast("Ajoutez d'abord un joueur"); return; }
-  const nums=vals.map(Number);
-  if(nums.some(n=>!Number.isInteger(n)||n<0||n>10)){ toast("Entrez des nombres entre 0 et 10"); inp.select(); return; }
-  nums.forEach(n=>commitSeries(n));
-  if(nums.length>1) toast(`${nums.length} séries enregistrées`);
-  inp.value=""; inp.focus();
+function alertSpot(){
+  const a=$("#spotAlert"); a.classList.remove("shake"); void a.offsetWidth; a.classList.add("shake");
+  toast("Cliquez d'abord sur le spot de tir !");
 }
-$("#quickGo").onclick=quickEntry;
-$("#quickInput").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); quickEntry(); } });
+$("#quickGo").onclick=()=>{
+  if(!state.cur.spot){ alertSpot(); return; }
+  if(!state.cur.playerId || state.cur.pick==null) return;
+  commitSeries(state.cur.pick);
+};
 function commitSeries(made){
   const p=playerById(state.cur.playerId), s=SPOTS.find(x=>x.id===state.cur.spot);
   state.series.push({id:uid(), playerId:p.id, spot:s.id, made, total:10, ts:Date.now()});
   toast(`${p.name} : ${made}/10 en S${s.id} (${made*10} %)`);
-  state.cur.shots=[];
+  state.cur.pick=null;
   if(state.circuit && state.players.length){
+    // Circuit : joueur suivant sur le même spot ; quand tout le monde a tiré, on choisit un nouveau spot
     const idx=state.players.findIndex(x=>x.id===p.id);
     const next=(idx+1)%state.players.length;
     state.cur.playerId=state.players[next].id;
-    if(next===0) state.cur.spot = s.id%10+1;
+    if(next===0) state.cur.spot=null;
+  } else {
+    state.cur.spot=null;
   }
   save(); renderSession();
 }
@@ -470,7 +458,7 @@ $("#exportCsv").onclick=()=>{
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
   a.download="seance-tir-"+new Date().toISOString().slice(0,10)+".csv"; a.click();
 };
-$("#resetSeries").onclick=()=>{ if(confirm("Effacer toutes les séries de tirs (les joueurs sont conservés) ?")){ state.series=[]; state.cur.shots=[]; state.cur.spot=1; state.cur.playerId=state.players[0]?.id||null; save(); renderAll(); } };
+$("#resetSeries").onclick=()=>{ if(confirm("Effacer toutes les séries de tirs (les joueurs sont conservés) ?")){ state.series=[]; state.cur.pick=null; state.cur.spot=null; state.cur.playerId=state.players[0]?.id||null; save(); renderAll(); } };
 $("#resetAll").onclick=()=>{ if(confirm("Tout réinitialiser (joueurs et tirs) ?")){ state=defaultState(); state.cur.playerId=state.players[0].id; save(); renderAll(); } };
 
 /* ---------- Navigation ---------- */
